@@ -351,9 +351,16 @@ class Operations(pyfuse3.Operations):
             if self.failsafe or self.inodes[id_].locked:
                 raise FUSEError(errno.EPERM)
 
+            try:
+                name_id = self.db.get_int_val(
+                    'SELECT name_id FROM ext_attributes_v WHERE inode=? AND name=?', (id_, name)
+                )
+            except NoSuchRowError:
+                name_id = self._add_name(name)
+
             self.db.execute(
                 'INSERT OR REPLACE INTO ext_attributes (inode, name_id, value) VALUES(?, ?, ?)',
-                (id_, self._add_name(name), value),
+                (id_, name_id, value),
             )
             self.inodes[id_].ctime_ns = time_ns()
 
