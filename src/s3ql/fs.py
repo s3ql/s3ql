@@ -797,6 +797,9 @@ class Operations(pyfuse3.Operations):
             target_exists = True
 
         if target_exists:
+            if inode_old.id == inode_new.id:
+                await self.forget([(inode_old.id, 1), (inode_new.id, 1)])
+                return
             await self._replace(id_p_old, name_old, id_p_new, name_new, inode_old.id, inode_new.id)
             await self.forget([(inode_old.id, 1), (inode_new.id, 1)])
         else:
