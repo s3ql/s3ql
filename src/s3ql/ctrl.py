@@ -24,6 +24,7 @@ from .parse_args import (
     DebugModules,
     LogDest,
     QuietFlag,
+    VersionFlag,
     make_app,
     run_app,
     trio_command,
@@ -50,6 +51,7 @@ def _setup(
     debug: DebugFlag = False,
     debug_modules: DebugModules = None,
     quiet: QuietFlag = False,
+    version: VersionFlag = False,
 ) -> None:
     '''Control a mounted S3QL File System.'''
     setup_logging(quiet=quiet, log=log_target, debug=debug, debug_modules=debug_modules)

@@ -25,6 +25,7 @@ from .parse_args import (
     DebugModules,
     LogDest,
     QuietFlag,
+    VersionFlag,
     make_app,
     run_app,
     trio_command,
@@ -44,6 +45,7 @@ async def cp(
     debug: DebugFlag = False,
     debug_modules: DebugModules = None,
     quiet: QuietFlag = False,
+    version: VersionFlag = False,
 ) -> None:
     '''Replicate the contents of the directory <source> in the directory <target>.
 

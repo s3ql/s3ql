@@ -24,6 +24,7 @@ from .parse_args import (
     DebugModules,
     LogDest,
     QuietFlag,
+    VersionFlag,
     make_app,
     run_app,
     trio_command,
@@ -46,6 +47,7 @@ async def statfs(
     debug: DebugFlag = False,
     debug_modules: DebugModules = None,
     quiet: QuietFlag = False,
+    version: VersionFlag = False,
 ) -> None:
     '''Print file system statistics.'''
     setup_logging(quiet=quiet, log=log_target, debug=debug, debug_modules=debug_modules)

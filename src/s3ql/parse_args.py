@@ -27,6 +27,8 @@ import typer.core
 import typer.main
 import typer.models
 
+from . import RELEASE
+
 # Re-exported so entry points can keep importing them from `parse_args`; `DEFAULT_AUTHFILE`,
 # `DEFAULT_CACHEDIR`, and `DEFAULT_MAX_CONNECTIONS` are also used below in option help text.
 from .authinfo import DEFAULT_AUTHFILE, DEFAULT_CACHEDIR, DEFAULT_MAX_CONNECTIONS
@@ -121,7 +123,11 @@ def _attach_help_epilogs(app: typer.Typer, prog_name: str) -> None:
     # Match against the callback's own parameters so Typer's auto-added --help and
     # --install-completion/--show-completion options do not leak into the list.
     declared = set(inspect.signature(callback_info.callback).parameters)
-    opt_names = [param.opts[0] for param in cmd.params if param.name in declared and param.opts]
+    opt_names = [
+        param.opts[0]
+        for param in cmd.params
+        if param.name in declared and param.opts and not param.is_eager
+    ]
     if not opt_names:
         return
 
@@ -158,8 +164,20 @@ def make_app(**kwargs: Any) -> typer.Typer:
     return typer.Typer(rich_markup_mode=rich_markup_mode, **kwargs)
 
 
+def _show_version(ctx: typer.Context, value: bool) -> None:
+    if value and not ctx.resilient_parsing:
+        typer.echo(f'S3QL {RELEASE}')
+        raise typer.Exit()
+
+
 # Shared parameter type aliases. Defining the help text once here keeps it consistent
 # across all entry points that accept the same option.
+VersionFlag = Annotated[
+    bool,
+    typer.Option(
+        '--version', callback=_show_version, is_eager=True, help='Print the version and exit.'
+    ),
+]
 LogDest = Annotated[
     str | None,
     typer.Option(
