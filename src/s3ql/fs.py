@@ -364,15 +364,14 @@ class Operations(pyfuse3.Operations):
             raise FUSEError(errno.EPERM)
 
         try:
-            name_id = self._del_name(name)
+            name_id = self.db.get_int_val(
+                'SELECT name_id FROM ext_attributes_v WHERE inode=? AND name=?', (id_, name)
+            )
         except NoSuchRowError:
             raise FUSEError(pyfuse3.ENOATTR)
 
-        changes = self.db.execute(
-            'DELETE FROM ext_attributes WHERE inode=? AND name_id=?', (id_, name_id)
-        )
-        if changes == 0:
-            raise FUSEError(pyfuse3.ENOATTR)
+        self.db.execute('DELETE FROM ext_attributes WHERE inode=? AND name_id=?', (id_, name_id))
+        self._del_name(name)
 
         self.inodes[id_].ctime_ns = time_ns()
 
