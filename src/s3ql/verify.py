@@ -42,6 +42,7 @@ from .parse_args import (
     MaxThreads,
     QuietFlag,
     StorageUrl,
+    VersionFlag,
     init_cachedir,
     make_app,
     pick,
@@ -104,6 +105,7 @@ async def verify(
     debug: DebugFlag = False,
     debug_modules: DebugModules = None,
     quiet: QuietFlag = False,
+    version: VersionFlag = False,
     *,
     stack: AsyncExitStack,
 ) -> None:

@@ -65,6 +65,7 @@ from .parse_args import (
     MaxThreads,
     QuietFlag,
     StorageUrl,
+    VersionFlag,
     init_cachedir,
     make_app,
     pick,
@@ -222,6 +223,7 @@ async def mount(
     debug: DebugFlag = False,
     debug_modules: DebugModules = None,
     quiet: QuietFlag = False,
+    version: VersionFlag = False,
 ) -> None:
     '''Mount an S3QL file system.'''
     # Save handler so that we can remove it when daemonizing

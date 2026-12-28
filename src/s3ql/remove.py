@@ -25,6 +25,7 @@ from .parse_args import (
     DebugModules,
     LogDest,
     QuietFlag,
+    VersionFlag,
     make_app,
     run_app,
     trio_command,
@@ -43,6 +44,7 @@ async def remove(
     debug: DebugFlag = False,
     debug_modules: DebugModules = None,
     quiet: QuietFlag = False,
+    version: VersionFlag = False,
 ) -> None:
     '''Recursively delete files and directories in an S3QL file system.
 

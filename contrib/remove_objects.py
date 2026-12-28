@@ -27,6 +27,7 @@ from s3ql.parse_args import (
     LogDest,
     QuietFlag,
     StorageUrl,
+    VersionFlag,
     pick,
     run_app,
     trio_command,
@@ -51,6 +52,7 @@ async def remove_objects(
     debug: DebugFlag = False,
     debug_modules: DebugModules = None,
     quiet: QuietFlag = False,
+    version: VersionFlag = False,
     *,
     stack: AsyncExitStack,
 ) -> None:

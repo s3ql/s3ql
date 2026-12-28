@@ -61,6 +61,7 @@ from .parse_args import (
     MaxThreads,
     QuietFlag,
     StorageUrl,
+    VersionFlag,
     init_cachedir,
     make_app,
     pick,
@@ -109,6 +110,7 @@ def _setup(
     debug: DebugFlag = False,
     debug_modules: DebugModules = None,
     quiet: QuietFlag = False,
+    version: VersionFlag = False,
 ) -> None:
     '''Manage S3QL File Systems.'''
     setup_logging(quiet=quiet, log=None, debug=debug, debug_modules=debug_modules)
