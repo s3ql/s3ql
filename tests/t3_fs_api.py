@@ -383,6 +383,43 @@ async def test_removexattr(ctx):
     await fsck(ctx)
 
 
+async def test_removexattr_missing_on_inode(ctx):
+    (first_fh, first) = await ctx.server.create(
+        ROOT_INODE, newname(ctx), file_mode(), os.O_RDWR, some_ctx
+    )
+    (second_fh, second) = await ctx.server.create(
+        ROOT_INODE, newname(ctx), file_mode(), os.O_RDWR, some_ctx
+    )
+    await ctx.server.release(first_fh.fh)
+    await ctx.server.release(second_fh.fh)
+    await ctx.server.setxattr(first.st_ino, b'user.example', b'keep', some_ctx)
+
+    with assert_raises(FUSEError):
+        await ctx.server.removexattr(second.st_ino, b'user.example', some_ctx)
+
+    assert await ctx.server.getxattr(first.st_ino, b'user.example', some_ctx) == b'keep'
+    await ctx.server.forget([(first.st_ino, 1), (second.st_ino, 1)])
+    await fsck(ctx)
+
+
+async def test_setxattr_replace_keeps_name_refcount(ctx):
+    (fh, inode) = await ctx.server.create(
+        ROOT_INODE, newname(ctx), file_mode(), os.O_RDWR, some_ctx
+    )
+    await ctx.server.release(fh.fh)
+
+    await ctx.server.setxattr(inode.st_ino, b'user.example', b'first', some_ctx)
+    await ctx.server.setxattr(inode.st_ino, b'user.example', b'second', some_ctx)
+
+    assert await ctx.server.getxattr(inode.st_ino, b'user.example', some_ctx) == b'second'
+    assert ctx.db.get_int_val('SELECT refcount FROM names WHERE name=?', (b'user.example',)) == 1
+
+    await ctx.server.removexattr(inode.st_ino, b'user.example', some_ctx)
+    assert not ctx.db.has_val('SELECT 1 FROM names WHERE name=?', (b'user.example',))
+    await ctx.server.forget([(inode.st_ino, 1)])
+    await fsck(ctx)
+
+
 async def test_rename(ctx):
     oldname = newname(ctx)
     newname_ = newname(ctx)
