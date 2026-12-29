@@ -457,6 +457,28 @@ async def test_rename(ctx):
     await fsck(ctx)
 
 
+async def test_rename_same_inode(ctx):
+    name = newname(ctx)
+    other_name = newname(ctx)
+    (fi, inode) = await ctx.server.create(ROOT_INODE, name, file_mode(), os.O_RDWR, some_ctx)
+    await ctx.server.write(fi.fh, 0, b'keep this data')
+    await ctx.server.release(fi.fh)
+    await ctx.server.link(inode.st_ino, ROOT_INODE, other_name, some_ctx)
+
+    await ctx.server.rename(ROOT_INODE, name, ROOT_INODE, name, 0, some_ctx)
+    await ctx.server.rename(ROOT_INODE, name, ROOT_INODE, other_name, 0, some_ctx)
+
+    for entry_name in (name, other_name):
+        entry = await ctx.server.lookup(ROOT_INODE, entry_name, some_ctx)
+        assert entry.st_ino == inode.st_ino
+        await ctx.server.forget([(entry.st_ino, 1)])
+
+    fi = await ctx.server.open(inode.st_ino, os.O_RDONLY, some_ctx)
+    assert await ctx.server.read(fi.fh, 0, 14) == b'keep this data'
+    await ctx.server.release(fi.fh)
+    await fsck(ctx)
+
+
 async def test_rename2(ctx):
     src_file_name = newname(ctx)
     src_folder_name = newname(ctx)
