@@ -351,6 +351,8 @@ class Operations(pyfuse3.Operations):
             if self.failsafe or self.inodes[id_].locked:
                 raise FUSEError(errno.EPERM)
 
+            # Check whether this inode already has the xattr. If it is missing, _add_name()
+            # adds a reference even if another inode already uses the same name.
             try:
                 name_id = self.db.get_int_val(
                     'SELECT name_id FROM ext_attributes_v WHERE inode=? AND name=?', (id_, name)
