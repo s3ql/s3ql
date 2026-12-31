@@ -14,6 +14,7 @@ if __name__ == '__main__':
 
     sys.exit(pytest.main([__file__] + sys.argv[1:]))
 
+import contextlib
 import functools
 import logging
 import re
@@ -22,16 +23,18 @@ import threading
 import time
 from argparse import Namespace
 from io import BytesIO
+from urllib.parse import urlsplit
 
 import mock_server
 import pytest
 from common import CLOCK_GRANULARITY, NoTestSection, get_remote_test_info
+from httpcore._backends.trio import TrioBackend
 from pytest import raises as assert_raises
 from pytest_checklogs import assert_logs
 
 from s3ql import BUFSIZE, backends
 from s3ql.authinfo import CompressAlgorithm, CompressSpec
-from s3ql.backends import gs, local
+from s3ql.backends import gs, local, s3c4
 from s3ql.backends.common import AsyncBackend, CorruptedObjectError, NoSuchObject
 from s3ql.backends.comprenc import (
     SYNC_COMPRESSION_THRESHOLD,
@@ -608,6 +611,91 @@ async def test_replay(backend):
 
     with pytest.raises(CorruptedObjectError):
         await backend.fetch(key2)
+
+
+@contextlib.contextmanager
+def redirect_to_mock_server(
+    monkeypatch, handler: type[mock_server.MockRequestHandler], use_tls: bool = False
+):
+    '''Run a mock server that receives all connections, no matter their destination
+
+    This allows tests to use arbitrary hostnames, and ports that only root can bind to.
+    '''
+
+    server = mock_server.StorageServer(handler, ('localhost', 0), use_tls=use_tls)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    async def connect_tcp(self, host, port, timeout=None, _real=TrioBackend.connect_tcp):
+        return await _real(self, host=server.hostname, port=server.port, timeout=timeout)
+
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(TrioBackend, 'connect_tcp', connect_tcp)
+            yield
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.trio
+@pytest.mark.parametrize('port', ('', ':80', ':443'))
+@pytest.mark.parametrize('use_tls', (False, True))
+async def test_s3c4_signature_well_known_ports(monkeypatch, use_tls: bool, port: str):
+    '''Test that signatures are valid if the server uses a well-known port
+
+    The other tests use a mock server with a random port, but clients omit the port
+    from the host header (which is part of the signature) if it is the default port.
+    '''
+
+    options: dict[str, str | bool] = (
+        {'ssl-ca-path': mock_server.CA_CERT} if use_tls else {'no-ssl': True}
+    )
+    with redirect_to_mock_server(monkeypatch, mock_server.S3C4RequestHandler, use_tls=use_tls):
+        # This sends a request to validate the credentials
+        backend = await s3c4.AsyncBackend.create(
+            storage_url=f's3c4://localhost{port}/s3ql_test',
+            backend_login='joe',
+            backend_password=mock_server.MOCK_PASSWORD,
+            backend_options=options,
+        )
+        await backend.close()
+
+
+@pytest.mark.trio
+@pytest.mark.parametrize(
+    'hostname, options, exp_path',
+    (
+        ('backup', {}, '/'),
+        ('backup.example.com', {}, '/'),
+        ('backup.example.com', {'path-style': True}, '/backup/'),
+        ('backup-server.example.com', {}, '/backup/'),
+    ),
+)
+async def test_s3c_bucket_in_path(
+    monkeypatch, hostname: str, options: dict[str, str | bool], exp_path: str
+):
+    '''Test that the path includes the bucket name unless the hostname selects the bucket'''
+
+    paths = []
+
+    class RequestHandler(mock_server.S3C4RequestHandler):
+        def do_GET(self):
+            paths.append(urlsplit(self.path).path)
+            q = mock_server.ParsedURL()
+            q.params = {}
+            self.do_list(q)
+
+    with redirect_to_mock_server(monkeypatch, RequestHandler):
+        # This sends a list request to validate the credentials
+        backend = await s3c4.AsyncBackend.create(
+            storage_url=f's3c4://{hostname}/backup',
+            backend_login='joe',
+            backend_password=mock_server.MOCK_PASSWORD,
+            backend_options={'no-ssl': True, **options},
+        )
+        await backend.close()
+
+    assert paths == [exp_path]
 
 
 @pytest.mark.trio

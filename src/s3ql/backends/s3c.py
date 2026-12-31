@@ -80,6 +80,7 @@ class AsyncBackend(AsyncBackendBase):
         'tcp-timeout',
         'dumb-copy',
         'disable-expect100',
+        'path-style',
     }
 
     ssl_context: ssl.SSLContext | None
@@ -193,6 +194,20 @@ class AsyncBackend(AsyncBackendBase):
     @property
     def max_connections(self) -> int:
         return self._max_connections
+
+    @property
+    def _bucket_in_hostname(self) -> bool:
+        '''True if the server determines the bucket from the hostname.
+
+        If false, the request path has to include the bucket name. See
+        https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html
+        '''
+
+        if 'path-style' in self.options:
+            return False
+
+        # The hostname is identical to the bucket name if a custom domain is used.
+        return self.hostname == self.bucket_name or self.hostname.startswith(self.bucket_name + '.')
 
     def _make_pool(self) -> Pool:
         '''Return a fresh connection pool for the current host/port.'''
@@ -631,7 +646,7 @@ class AsyncBackend(AsyncBackendBase):
             auth_strs.append('%s:%s\n' % (hdr, val))
 
         # Always include bucket name in path for signing
-        if self.hostname.startswith(self.bucket_name):
+        if self._bucket_in_hostname:
             path = '/%s%s' % (self.bucket_name, path)
         sign_path = urllib.parse.quote(path)
         auth_strs.append(sign_path)
@@ -662,10 +677,11 @@ class AsyncBackend(AsyncBackendBase):
         if not isinstance(headers, CaseInsensitiveDict):
             headers = CaseInsensitiveDict(headers)
 
-        if not self.hostname.startswith(self.bucket_name):
+        if not self._bucket_in_hostname:
             path = '/%s%s' % (self.bucket_name, path)
-        headers['host'] = self.hostname
 
+        # Some signature types cover the host header, so it has to be set before signing.
+        headers['host'] = conn.host_header
         self._authorize_request(method, path, headers, subres, query_string)
 
         path = urllib.parse.quote(path)

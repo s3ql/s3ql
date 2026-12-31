@@ -35,6 +35,7 @@ class AsyncBackend(s3c4.AsyncBackend):
     ) - {
         'dumb-copy',
         'disable-expect100',
+        'path-style',
         'sig-region',
     }
     region: str

@@ -114,6 +114,12 @@ def fh_size(fh: BinaryInput) -> int:
     return fh.tell()
 
 
+def _bracket_ipv6(hostname: str) -> str:
+    '''Return *hostname* in URI notation, i.e. with brackets around IPv6 addresses.'''
+
+    return f'[{hostname}]' if ':' in hostname else hostname
+
+
 @dataclass(slots=True)
 class HTTPResponse:
     '''
@@ -267,6 +273,17 @@ class HTTPConnection:
     def timeout(self, value: int | float | None) -> None:
         self._timeout = _DEFAULT_TIMEOUT_S if value is None else float(value)
 
+    @property
+    def host_header(self) -> str:
+        '''Value of the ``Host`` header in all requests sent over this connection.
+
+        The port is omitted if it is the default for the protocol, see RFC 7230 §5.4.
+        '''
+
+        host = _bracket_ipv6(self.hostname)
+        default_port = HTTPS_PORT if self.ssl_context else HTTP_PORT
+        return host if self.port == default_port else f'{host}:{self.port}'
+
     async def connect(self) -> None:
         '''Open the underlying TCP connection. Usually called automatically.'''
 
@@ -342,9 +359,9 @@ class HTTPConnection:
         '''Establish a CONNECT tunnel through an HTTP proxy for HTTPS traffic.'''
 
         assert self._stream is not None
-        log.debug('CONNECT %s:%d', self.hostname, self.port)
-        request = ('CONNECT %s:%d HTTP/1.0\r\n\r\n' % (self.hostname, self.port)).encode('latin1')
-        await self._raw_write(request)
+        target = f'{_bracket_ipv6(self.hostname)}:{self.port}'
+        log.debug('CONNECT %s', target)
+        await self._raw_write(f'CONNECT {target} HTTP/1.0\r\n\r\n'.encode('latin1'))
 
         # Read until \r\n\r\n; CONNECT responses are short and headers-only.
         buf = bytearray()
@@ -406,6 +423,9 @@ class HTTPConnection:
         expect100: bool | None = None,
     ) -> HTTPResponse:
         '''Send an HTTP request and return the response.
+
+        The ``Host`` header is always set to `host_header`, even if *headers*
+        contains a different value.
 
         *body* is a sequence of `bytes` chunks and/or seekable binary
         file objects. An empty sequence (the default) sends no body.
@@ -477,13 +497,7 @@ class HTTPConnection:
         if expect100:
             req_headers['Expect'] = '100-continue'
 
-        # Host header per RFC 7230 §5.4.
-        host = self.hostname
-        if host.find(':') >= 0:
-            host = f'[{host}]'
-        default_port = HTTPS_PORT if self.ssl_context else HTTP_PORT
-        req_headers['Host'] = host if self.port == default_port else f'{host}:{self.port}'
-
+        req_headers['Host'] = self.host_header
         req_headers.setdefault('Accept-Encoding', 'identity')
         req_headers.setdefault('Connection', 'keep-alive')
 

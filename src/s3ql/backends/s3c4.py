@@ -169,10 +169,6 @@ class AsyncBackend(s3c.AsyncBackend):
         ymd = time.strftime('%Y%m%d', now)
         ymdhms = time.strftime('%Y%m%dT%H%M%SZ', now)
 
-        # add non-standard port to host header, needed for correct signature
-        if self.port != 443:
-            headers['host'] = '%s:%s' % (self.hostname, self.port)
-
         headers['x-amz-date'] = ymdhms
         headers['x-amz-content-sha256'] = 'UNSIGNED-PAYLOAD'
 

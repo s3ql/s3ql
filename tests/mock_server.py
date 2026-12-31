@@ -9,6 +9,7 @@ This work can be distributed under the terms of the GNU GPLv3.
 '''
 
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -31,6 +32,9 @@ SERVER_KEY = os.path.join(TEST_DIR, 'server.key')
 
 #: CA certificate used to sign `SERVER_CERT`
 CA_CERT = os.path.join(TEST_DIR, 'ca.crt')
+
+#: Default backend password, and the secret key for verifying request signatures
+MOCK_PASSWORD = 'swordfish'
 
 ERROR_RESPONSE_TEMPLATE = '''\
 <?xml version="1.0" encoding="UTF-8"?>
@@ -57,7 +61,11 @@ DELETE_RESULT_TEMPLATE = '''\
 '''
 
 
-class StorageServer(socketserver.TCPServer):
+class StorageServer(socketserver.ThreadingTCPServer):
+    # Handle connections in daemon threads, so that `shutdown` does not block if a test
+    # fails without closing its connections.
+    daemon_threads = True
+
     def __init__(self, request_handler, server_address, use_tls: bool = False):
         '''If *use_tls* is true, serve TLS using the certificate in `SERVER_CERT`.'''
 
@@ -74,6 +82,11 @@ class StorageServer(socketserver.TCPServer):
             self.ssl_context.load_cert_chain(SERVER_CERT, SERVER_KEY)
         else:
             self.ssl_context = None
+
+    def serve_forever(self, poll_interval: float = 0.01):
+        # `shutdown` blocks for up to *poll_interval*, and most tests start their own
+        # server. Therefore, use a smaller default than the base class.
+        super().serve_forever(poll_interval)
 
     def get_request(self):
         (sock, addr) = super().get_request()
@@ -354,8 +367,102 @@ class S3C4RequestHandler(S3CRequestHandler):
     '''Request Handler for s3c4 backend
 
     Extends S3CRequestHandler with POST /?delete (batch delete), validating
-    Content-MD5 as AWS S3 now requires.
+    Content-MD5 as AWS S3 now requires, and verifies the AWS Signature V4 of
+    every request.
     '''
+
+    def parse_request(self):
+        return super().parse_request() and self._verify_signature()
+
+    def handle_expect_100(self):
+        # Reject the request before the client starts to send the body
+        return self._verify_signature() and super().handle_expect_100()
+
+    def _verify_signature(self) -> bool:
+        '''Return true if the current request has a valid signature
+
+        Otherwise, send an error response.
+        '''
+
+        hit = re.fullmatch(
+            r'AWS4-HMAC-SHA256 Credential=[^/]+/([^,]+),'
+            r'\s*SignedHeaders=([^,]+),'
+            r'\s*Signature=([0-9a-f]+)',
+            self.headers.get('Authorization', ''),
+        )
+        if (
+            hit
+            and self._has_required_fields(scope=hit[1], signed_headers=hit[2])
+            and self._calculate_signature(scope=hit[1], signed_headers=hit[2]) == hit[3]
+        ):
+            return True
+
+        # Closing a connection with unread data resets it, and the client may then not
+        # receive the response.
+        if 'Expect' not in self.headers:
+            self.rfile.read(int(self.headers.get('Content-Length', 0)))
+
+        self.send_error(
+            403,
+            message='Calculated signature does not match the provided signature',
+            code='SignatureDoesNotMatch',
+            extra_headers={'Connection': 'close'},
+        )
+        return False
+
+    def _has_required_fields(self, scope: str, signed_headers: str) -> bool:
+        '''Return true if the signature covers everything that AWS requires'''
+
+        names = signed_headers.split(';')
+        sent = {name.lower() for name in self.headers}
+        required = {'host', 'x-amz-date', 'x-amz-content-sha256'}
+        required |= {name for name in sent if name.startswith('x-amz-')}
+
+        date = self.headers.get('x-amz-date', '')[:8]
+        return (
+            names == sorted(names)
+            and required <= set(names) <= sent
+            and re.fullmatch(date + r'/[a-z0-9-]+/s3/aws4_request', scope) is not None
+        )
+
+    def _calculate_signature(self, scope: str, signed_headers: str) -> str:
+        '''Calculate the signature of the current request from the received data
+
+        See https://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html
+        '''
+
+        url = urllib.parse.urlsplit(self.path)
+        params = urllib.parse.parse_qsl(url.query, keep_blank_values=True)
+        canonical_request = '\n'.join(
+            [
+                self.command,
+                url.path,
+                '&'.join(
+                    '%s=%s' % param
+                    for param in sorted(
+                        (urllib.parse.quote(k, safe=''), urllib.parse.quote(v, safe=''))
+                        for (k, v) in params
+                    )
+                ),
+                *('%s:%s' % (h, self.headers[h]) for h in signed_headers.split(';')),
+                '',
+                signed_headers,
+                self.headers['x-amz-content-sha256'],
+            ]
+        )
+        string_to_sign = '\n'.join(
+            [
+                'AWS4-HMAC-SHA256',
+                self.headers['x-amz-date'],
+                scope,
+                hashlib.sha256(canonical_request.encode()).hexdigest(),
+            ]
+        )
+
+        key = ('AWS4' + MOCK_PASSWORD).encode()
+        for part in scope.split('/'):
+            key = hmac.digest(key, part.encode(), 'sha256')
+        return hmac.digest(key, string_to_sign.encode(), 'sha256').hex()
 
     def do_POST(self):
         raw = urllib.parse.urlsplit(self.path)
@@ -870,7 +977,7 @@ class MockBackendSpec:
     # Mock servers speak plain HTTP unless configured otherwise.
     backend_options: dict[str, str | bool] = field(default_factory=lambda: {'no-ssl': True})
     login: str = 'joe'
-    password: str = 'swordfish'
+    password: str = MOCK_PASSWORD
     use_tls: bool = False
 
 

@@ -393,6 +393,15 @@ The S3 compatible backend accepts the following backend options:
    necessary if your storage server does not return a valid response
    body for a successful copy operation.
 
+.. option:: path-style
+
+   Always include the bucket name in the request path. By default,
+   S3QL omits it if the server's hostname is the bucket name or starts
+   with the bucket name followed by a dot (for example, bucket *backup*
+   on ``backup.example.com``), because such servers normally determine
+   the bucket from the hostname. Use this option if your server has
+   such a hostname but expects the bucket name in the path.
+
 .. option:: sig-region=<region>
 
    For `s3c4://` variant only: Region to use for calculating V4

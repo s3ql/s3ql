@@ -38,7 +38,7 @@ DEFAULT_REGION = 'us-east-005'
 class AsyncBackend(s3c4.AsyncBackend):
     """Backblaze B2 via its S3-compatible API (SigV4)."""
 
-    known_options: set[str] = s3c4.AsyncBackend.known_options - {'sig-region'}
+    known_options: set[str] = s3c4.AsyncBackend.known_options - {'path-style', 'sig-region'}
 
     def __init__(
         self,
